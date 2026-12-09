@@ -137,16 +137,23 @@ function Game2048BoardWidget:paintTo(bb, x, y)
     -- Board background
     bb:paintRect(x, y, bp, bp, Blitbuffer.COLOR_GRAY)
 
+    -- Display setting: thick grid lines (game_display.lua, loaded by the
+    -- screen). The grey gaps between the tiles are the grid: each tile
+    -- shrinks by `inset` on every side, so the layout stays the same.
+    local lw    = require("game_display").lineWidth
+    local inset = math.floor((lw(gap) - gap) / 2)
+    local tile  = cell - 2 * inset
+
     for r = 1, n do
         for c = 1, n do
             local v   = board.grid[r][c]
-            local tx  = x + gap + (c - 1) * (cell + gap)
-            local ty  = y + gap + (r - 1) * (cell + gap)
+            local tx  = x + gap + (c - 1) * (cell + gap) + inset
+            local ty  = y + gap + (r - 1) * (cell + gap) + inset
             local bg  = tileColorForValue(v)
             local fg  = textColorForValue(v)
 
             -- Tile background
-            bb:paintRect(tx, ty, cell, cell, bg)
+            bb:paintRect(tx, ty, tile, tile, bg)
 
             -- Tile value text
             if v ~= 0 then
@@ -156,9 +163,9 @@ function Game2048BoardWidget:paintTo(bb, x, y)
                           or len == 3 and self.face_medium
                           or len == 4 and self.face_small
                           or self.face_tiny
-                local m    = RenderText:sizeUtf8Text(0, cell, face, text, true, false)
-                local base = ty + math.floor((cell + m.y_top - m.y_bottom) / 2)
-                local lx   = tx + math.floor((cell - m.x) / 2)
+                local m    = RenderText:sizeUtf8Text(0, tile, face, text, true, false)
+                local base = ty + math.floor((tile + m.y_top - m.y_bottom) / 2)
+                local lx   = tx + math.floor((tile - m.x) / 2)
                 RenderText:renderUtf8Text(bb, lx, base, face, text, true, false, fg)
             end
         end
@@ -166,7 +173,7 @@ function Game2048BoardWidget:paintTo(bb, x, y)
 
     -- Game-over overlay
     if self.board and self.board.game_over then
-        local bord = 2
+        local bord = lw(2)
         local ow   = math.floor(bp * 0.65)
         local oh   = math.floor(bp * 0.22)
         local ox   = x + math.floor((bp - ow) / 2)
