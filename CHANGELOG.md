@@ -6,6 +6,12 @@ Reconstructed from this repository's git history: each release lists the
 feature and fix commits it carried. Version bumps, screenshot additions
 and CI syncs are left out.
 
+## [1.3.7] - 2026-12-09
+
+### Changed
+- Picks up game-common 1.22.1: the category table knows the games released
+  on 2026-11-30. No change to this game.
+
 ## [1.3.6] - 2026-11-30
 
 ### Changed
