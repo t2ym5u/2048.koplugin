@@ -18,6 +18,8 @@ local VerticalSpan    = require("ui/widget/verticalspan")
 local _               = require("i18n")
 local T               = require("ffi/util").template
 
+local DailySeed          = require("daily_seed")
+local PuzzleStats        = require("puzzle_stats")
 local ScreenBase         = require("screen_base")
 local Game2048Board      = lrequire("board")
 local Game2048BoardWidget = lrequire("board_widget")
@@ -38,6 +40,8 @@ Goal: create a tile with the value 2048 (512 on the 3×3 board, where 2048 canno
 The game ends when no more moves are possible.
 
 Score: the value of each newly merged tile is added to your score.
+
+Daily Challenge (menu): the same 4×4 game for everyone today. The new tiles come in the same order for every player (where they land depends on your moves). Reaching 2048 solves it. Choose it again later today to go back to it as you left it.
 ]])
 
 local GAME_RULES_FR = [[
@@ -46,6 +50,8 @@ local GAME_RULES_FR = [[
 Faites glisser toutes les tuiles dans une direction : balayez le plateau ou appuyez sur l'une des flèches. Deux tuiles portant le même chiffre fusionnent en une tuile de valeur double. Après chaque déplacement, une nouvelle tuile (2 ou 4) apparaît dans une case vide. Objectif : créer une tuile valant 2048 (512 sur le plateau 3×3, où 2048 est impossible à atteindre). La partie se termine quand aucun mouvement n'est plus possible.
 
 Score : la valeur de chaque fusion est ajoutée à votre score.
+
+Défi du jour (menu) : la même partie en 4×4 pour tout le monde aujourd'hui. Les nouvelles tuiles arrivent dans le même ordre pour chaque joueur (leur place dépend de vos coups). Atteindre 2048 le résout. Choisissez-le de nouveau plus tard dans la journée pour le retrouver tel que vous l'avez laissé.
 ]]
 
 local Game2048Screen = ScreenBase:extend{}
@@ -78,6 +84,7 @@ function Game2048Screen:buildLayout()
     local title_bar = self:buildTitleBar(_("2048"), function()
         return {
             { text = _("New game"),            callback = function() self:onNewGame() end },
+            self:makeDailyButtonConfig(),
             { text = self:getSizeButtonText(), callback = function() self:onCycleSize() end },
             { text = _("Undo"),                callback = function() self:onUndo() end },
             self:makeRulesButtonConfig(GAME_RULES_EN, GAME_RULES_FR),
@@ -165,9 +172,80 @@ function Game2048Screen:onUndo()
 end
 
 function Game2048Screen:onNewGame()
+    self:_stashDaily()
     local n = self.plugin:getSetting("grid_n", 4)
     self.board = Game2048Board:new{ n = n }
     self._win_announced = false
+    self.plugin:saveState(self.board:serialize())
+    self:buildLayout()
+    UIManager:setDirty(self, function() return "ui", self.dimen end)
+end
+
+-- Records (game-common's puzzle_stats.lua): a game counts as solved once it
+-- reaches the winning tile (2048, 512 on 3×3), by size. There is no clock
+-- and no hint, so only the counts and the streak of days are kept.
+function Game2048Screen:solveRecord()
+    local b = self.board
+    if not b.win then return nil end
+    return {
+        size  = T("%1\xC3\x97%2", b.n, b.n),
+        level = "",
+        daily = b.daily and PuzzleStats.dayOfSeed(b.daily) or false,
+    }
+end
+
+-- ---------------------------------------------------------------------------
+-- Daily Challenge
+--
+-- One game for everyone today, whatever the size the player picked: 4×4,
+-- its two first tiles and every tile after them drawn from the board's own
+-- generator, seeded from the day (DailySeed). Where a tile lands depends on
+-- the moves played, but the sequence of draws is the same for every
+-- player, and Undo puts the generator back too. Reaching 2048 solves it.
+-- Today's game, once started, is never dealt again: chosen again while on
+-- screen, it stays; put aside for another game, it is kept in
+-- "daily_state" and comes back as it was left.
+-- ---------------------------------------------------------------------------
+
+Game2048Screen.DAILY_N = 4
+local DAILY_SLOT = "daily_state"
+
+-- Today's game, dealt afresh.
+function Game2048Screen:newDailyBoard(day)
+    local plugin = self.plugin
+    local key = plugin.getPluginId and plugin:getPluginId() or plugin.name or "2048"
+    local seed
+    DailySeed.run(key, function() seed = math.random(1, 2147483646) end)
+    return Game2048Board:new{ n = Game2048Screen.DAILY_N, seed = seed, daily = day }
+end
+
+-- The game on screen is about to be replaced: today's daily is kept.
+function Game2048Screen:_stashDaily()
+    local b = self.board
+    if b and b.daily and b.daily == DailySeed.today() then
+        self.plugin:saveSetting(DAILY_SLOT, b:serialize())
+    end
+end
+
+function Game2048Screen:onDailyGame()
+    local today = DailySeed.today()
+    if self.board.daily == today then
+        self:updateStatus()
+        return
+    end
+    self:_stashDaily()
+    local board
+    local saved = self.plugin:getSetting(DAILY_SLOT)
+    if type(saved) == "table" and tonumber(saved.daily) == today then
+        board = Game2048Board:new{ n = Game2048Screen.DAILY_N }
+        if not board:load(saved) then board = nil end
+    end
+    self.plugin:saveSetting(DAILY_SLOT, nil)
+    -- Records: another game (a resumed one is looked at afresh, so a daily
+    -- already counted is not counted again).
+    self:newPuzzle()
+    self.board = board or self:newDailyBoard(today)
+    self._win_announced = self.board.win
     self.plugin:saveState(self.board:serialize())
     self:buildLayout()
     UIManager:setDirty(self, function() return "ui", self.dimen end)
@@ -224,7 +302,8 @@ function Game2048Screen:updateStatus(msg)
                 T(_("Best: %1"), best))
         else
             -- No "Max" tile part: the board already shows it.
-            status = self:joinStatus(T("%1\xC3\x97%2", n, n),
+            status = self:joinStatus(
+                self.board.daily and _("Daily Challenge") or T("%1\xC3\x97%2", n, n),
                 T(_("Score: %1"), self.board.score),
                 T(_("Best: %1"), best))
         end

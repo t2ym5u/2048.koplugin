@@ -6,6 +6,23 @@ Reconstructed from this repository's git history: each release lists the
 feature and fix commits it carried. Version bumps, screenshot additions
 and CI syncs are left out.
 
+## [1.4.0] - 2026-12-09
+
+### Added
+- Daily Challenge (menu, and the Dashboard's daily rotation): the same 4×4
+  game for everyone today, its new tiles drawn in the same order for every
+  player (Undo does not change the next tile). Reaching 2048 solves it and
+  ticks the Dashboard's Daily Challenge. Chosen again later in the day, it
+  comes back as you left it, also after other games in between.
+- Records (menu → Records): games that reached the winning tile, by size,
+  the streak of days with one, and the best streak.
+
+### Changed
+- Picks up game-common 1.24.0: the shared Display setting (larger text,
+  thicker grid lines, landscape controls on the left), Records and Daily
+  Challenge solves, board zoom where cells are small.
+
+
 ## [1.3.8] - 2026-12-09
 
 ### Changed

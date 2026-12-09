@@ -78,11 +78,26 @@ end
 local Game2048Board = {}
 Game2048Board.__index = Game2048Board
 
+-- Park-Miller generator (DailySeed.rng's), with its state kept as a number
+-- so that it goes into the save. 16807 * (2^31 - 2) < 2^53: exact in
+-- LuaJIT's doubles as in Lua 5.3+'s integers.
+local RNG_M, RNG_A = 2147483647, 16807
+
+-- opts: n (size), seed (a game whose tiles come from its own generator
+-- seeded with it, the same on every device: the Daily Challenge), daily
+-- (the DailySeed day of that challenge).
 function Game2048Board:new(opts)
     opts = opts or {}
     local n   = opts.n or DEFAULT_N
+    local seed = tonumber(opts.seed)
+    if seed then
+        seed = math.floor(seed) % RNG_M
+        if seed == 0 then seed = 1 end
+    end
     local obj = setmetatable({
         n          = n,
+        rng        = seed,
+        daily      = opts.daily,
         grid       = nil,
         score      = 0,
         prev_grid  = nil,
@@ -117,8 +132,21 @@ function Game2048Board:_spawnTile()
         end
     end
     if #empties == 0 then return end
-    local pick = empties[math.random(#empties)]
-    self.grid[pick[1]][pick[2]] = (math.random() < 0.9) and 2 or 4
+    local pick = empties[self:_random(#empties)]
+    self.grid[pick[1]][pick[2]] = (self:_random() < 0.9) and 2 or 4
+end
+
+-- math.random's draws, or the board's own generator's when it has one:
+-- 1..n with `n`, [0, 1) without.
+function Game2048Board:_random(n)
+    if not self.rng then
+        if n then return math.random(n) end
+        return math.random()
+    end
+    self.rng = (RNG_A * self.rng) % RNG_M
+    local x = (self.rng - 1) / (RNG_M - 1)
+    if n then return math.min(n, math.floor(x * n) + 1) end
+    return x
 end
 
 -- Apply a slide in the given direction.
@@ -127,9 +155,11 @@ end
 function Game2048Board:slide(direction)
     if self.game_over then return false end
 
-    -- Save undo snapshot
+    -- Save undo snapshot (the generator too: undone and played again, a
+    -- move brings the same tile, so Undo cannot fish for a better one)
     self.prev_grid  = copyGrid(self.grid, self.n)
     self.prev_score = self.score
+    self.prev_rng   = self.rng
 
     local n     = self.n
     local moved = false
@@ -184,6 +214,7 @@ function Game2048Board:slide(direction)
     if not moved then
         self.prev_grid  = nil
         self.prev_score = nil
+        self.prev_rng   = nil
         return false
     end
 
@@ -232,8 +263,10 @@ function Game2048Board:undo()
     if not self.prev_grid then return false end
     self.grid      = self.prev_grid
     self.score     = self.prev_score
+    if self.prev_rng then self.rng = self.prev_rng end
     self.prev_grid  = nil
     self.prev_score = nil
+    self.prev_rng   = nil
     self.game_over  = false
     return true
 end
@@ -266,6 +299,8 @@ function Game2048Board:serialize()
         game_over  = self.game_over,
         win        = self.win,
         win_shown  = self.win_shown,
+        rng        = self.rng,
+        daily      = self.daily,
     }
 end
 
@@ -278,8 +313,11 @@ function Game2048Board:load(data)
     self.game_over = data.game_over or false
     self.win       = data.win       or false
     self.win_shown = data.win_shown or false
+    self.rng       = tonumber(data.rng)
+    self.daily     = tonumber(data.daily)
     self.prev_grid  = nil
     self.prev_score = nil
+    self.prev_rng   = nil
     return true
 end
 
